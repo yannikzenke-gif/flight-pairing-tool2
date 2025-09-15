@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Flight Pairing Finder</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+    }
+    .main-grid {
+      display: grid;
+      grid-template-columns: 300px 1fr;
+      height: 100vh;
+    }
+    .table-container {
+      overflow-x: auto;
+      flex-grow: 1;
+    }
+    .sticky-header th {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        background-color: #f3f4f6;
+    }
+    @media (max-width: 768px) {
+      .main-grid {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr;
+        height: auto;
+      }
+      .sidebar {
+        width: 100%;
+        border-right: none;
+        border-bottom: 1px solid #ccc;
+      }
+      .table-container {
+        padding-top: 20px;
+      }
+    }
+    .calendar-container {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(120px, 1fr));
+        grid-gap: 2px;
+        background-color: #e5e7eb;
+        border-radius: 8px;
+        padding: 4px;
+        position: relative;
+    }
+    .calendar-header-day {
+        text-align: center;
+        padding: 8px;
+        font-weight: bold;
+        background-color: #f3f4f6;
+    }
+    .calendar-day-cell {
+        min-height: 120px;
+        background-color: white;
+        padding: 8px;
+        position: relative;
+    }
+    .calendar-day-date {
+      font-weight: bold;
+      margin-bottom: 4px;
+    }
+    .calendar-flight-block {
+        background-color: #60a5fa;
+        color: white;
+        padding: 2px 4px;
+        border-radius: 4px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        font-size: 0.75rem;
+        cursor: pointer;
+        position: absolute;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        height: 24px;
+        line-height: 20px;
+        left: 2px;
+        right: 2px;
+        transition: all 0.2s ease-in-out;
+    }
+    .calendar-flight-block:hover {
+      transform: scale(1.03);
+    }
+  </style>
+</head>
+<body class="bg-gray-100 flex flex-col md:flex-row">
+  <!-- Sidebar -->
+  <div id="sidebar" class="bg-white p-6 md:w-80 w-full overflow-y-auto shadow-md rounded-lg m-4 sidebar">
+    <h2 class="text-2xl font-bold mb-4 text-gray-800">Filters</h2>
+    
+    <div class="space-y-4">
+      <!-- Upload CSV -->
+      <div class="filter-group">
+        <label for="csvFile" class="block text-sm font-medium text-gray-700">Upload CSV:</label>
+        <input type="file" id="csvFile" accept=".csv" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"/>
+      </div>
+
+      <!-- Import iCal -->
+      <div class="filter-group">
+        <label for="icsFile" class="block text-sm font-medium text-gray-700">Import iCal (.ics):</label>
+        <input type="file" id="icsFile" accept=".ics" class="mt-1 block w-full px-3 py-2 text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-violet-50 file:text-violet-700 hover:file:bg-violet-100"/>
+      </div>
+
+      <!-- Home Base -->
+      <div class="filter-group">
+        <label for="homeBase" class="block text-sm font-medium text-gray-700">Home Base Airport:</label>
+        <input type="text" id="homeBase" placeholder="e.g., PTY" value="PTY" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" />
+      </div>
+
+      <!-- Specific Departure Date -->
+      <div class="filter-group">
+        <label for="departureDate" class="block text-sm font-medium text-gray-700">Specific Departure Date:</label>
+        <input type="date" id="departureDate" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" />
+      </div>
+
+      <!-- Specific Arrival Date -->
+      <div class="filter-group">
+        <label for="arrivalDate" class="block text-sm font-medium text-gray-700">Specific Arrival Date:</label>
+        <input type="date" id="arrivalDate" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" />
+      </div>
+
+      <!-- Preferred Departure Weekday -->
+      <div class="filter-group">
+        <label for="depWeekday" class="block text-sm font-medium text-gray-700">Preferred Departure Weekday:</label>
+        <select id="depWeekday" class="mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm rounded-md">
+          <option value="">Any</option>
+          <option>Monday</option><option>Tuesday</option><option>Wednesday</option>
+          <option>Thursday</option><option>Friday</option><option>Saturday</option><option>Sunday</option>
+        </select>
+      </div>
+
+      <!-- Preferred Arrival Weekday -->
+      <div class="filter-group">
+        <label for="arrWeekday" class="block text-sm font-medium text-gray-700">Preferred Arrival Weekday:</label>
+        <select id="arrWeekday" class="mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm rounded-md">
+          <option value="">Any</option>
+          <option>Monday</option><option>Tuesday</option><option>Wednesday</option>
+          <option>Thursday</option><option>Friday</option><option>Saturday</option><option>Sunday</option>
+        </select>
+      </div>
+
+      <!-- Preferred Weekdays (all days) -->
+      <div class="filter-group">
+        <label class="block text-sm font-medium text-gray-700">Preferred Weekdays (all days):</label>
+        <div class="mt-1 grid grid-cols-2 gap-2 text-sm">
+          <label class="flex items-center"><input type="checkbox" name="weekday" value="monday" class="rounded text-blue-600 focus:ring-blue-500 mr-1"> Monday</label>
+          <label class="flex items-center"><input type="checkbox" name="weekday" value="tuesday" class="rounded text-blue-600 focus:ring-blue-500 mr-1"> Tuesday</label>
+          <label class="flex items-center"><input type="checkbox" name="weekday" value="wednesday" class="rounded text-blue-600 focus:ring-blue-500 mr-1"> Wednesday</label>
+          <label class="flex items-center"><input type="checkbox" name="weekday" value="thursday" class="rounded text-blue-600 focus:ring-blue-500 mr-1"> Thursday</label>
+          <label class="flex items-center"><input type="checkbox" name="weekday" value="friday" class="rounded text-blue-600 focus:ring-blue-500 mr-1"> Friday</label>
+          <label class="flex items-center"><input type="checkbox" name="weekday" value="saturday" class="rounded text-blue-600 focus:ring-blue-500 mr-1"> Saturday</label>
+          <label class="flex items-center"><input type="checkbox" name="weekday" value="sunday" class="rounded text-blue-600 focus:ring-blue-500 mr-1"> Sunday</label>
+        </div>
+      </div>
+
+      <!-- Min Duration (hrs) -->
+      <div class="filter-group">
+        <label for="minDuration" class="block text-sm font-medium text-gray-700">Min Duration (hrs):</label>
+        <input type="number" step="0.1" id="minDuration" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" />
+      </div>
+
+      <!-- Max Duration (hrs) -->
+      <div class="filter-group">
+        <label for="maxDuration" class="block text-sm font-medium text-gray-700">Max Duration (hrs):</label>
+        <input type="number" step="0.1" id="maxDuration" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" />
+      </div>
+
+      <!-- Earliest Departure Time -->
+      <div class="filter-group">
+        <label for="earliestDeparture" class="block text-sm font-medium text-gray-700">Earliest Departure Time:</label>
+        <input type="time" id="earliestDeparture" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" />
+      </div>
+
+      <!-- Earliest Arrival Time -->
+      <div class="filter-group">
+        <label for="earliestArrival" class="block text-sm font-medium text-gray-700">Earliest Arrival Time:</label>
+        <input type="time" id="earliestArrival" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" />
+      </div>
+
+      <!-- Max Roundtrips -->
+      <div class="filter-group">
+        <label for="maxRoundtrips" class="block text-sm font-medium text-gray-700">Max Roundtrips:</label>
+        <input type="number" id="maxRoundtrips" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" />
+      </div>
+
+      <!-- Max Flights/Day -->
+      <div class="filter-group">
+        <label for="maxFlightsPerDay" class="block text-sm font-medium text-gray-700">Max Flights/Day:</label>
+        <input type="number" step="0.1" id="maxFlightsPerDay" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" />
+      </div>
+
+      <!-- Min Block Hours/Day -->
+      <div class="filter-group">
+        <label for="minBlockHoursPerDay" class="block text-sm font-medium text-gray-700">Min Block Hours/Day:</label>
+        <input type="number" step="0.1" id="minBlockHoursPerDay" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" />
+      </div>
+    </div>
+    
+    <div class="mt-6">
+      <button onclick="applyFilters()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-md shadow-md transition duration-200">
+        Apply Filters
+      </button>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <div id="main" class="flex-1 p-6 overflow-y-auto">
+    <h2 class="text-2xl font-bold mb-4 text-gray-800">Results</h2>
+    <div class="flex flex-wrap space-x-2 mb-4">
+        <button id="tableViewBtn" class="px-4 py-2 rounded-md font-semibold bg-gray-200 text-gray-800 hover:bg-gray-300 transition-colors duration-200">Table View</button>
+        <button id="calendarViewBtn" class="px-4 py-2 rounded-md font-semibold bg-blue-600 text-white shadow-md transition-colors duration-200">Calendar View</button>
+        <button id="exportToIcsBtn" class="px-4 py-2 rounded-md font-semibold bg-green-600 text-white hover:bg-green-700 transition-colors duration-200">Export to iCal</button>
+    </div>
+    <div id="tableContainer" class="bg-white p-4 rounded-lg shadow-md hidden">
+      <div class="text-gray-500 text-center py-10">Upload a CSV to begin.</div>
+    </div>
+    <div id="calendarContainer" class="p-4 rounded-lg shadow-md">
+      <div class="text-gray-500 text-center py-10">Upload a CSV to begin.</div>
+    </div>
+  </div>
+
+  <script>
+    let flightData = [];
+    let icsEvents = []; // New array for iCal events
+    let filteredData = [];
+    let currentSort = { column: null, asc: true };
+    let currentView = 'calendar';
+    const daysOfWeek = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+    // Hardcoded list of US holidays for the current year (2025) for demonstration
+    const holidayDates = new Set([
+        "2025-01-01", "2025-01-20", "2025-02-17", "2025-05-26",
+        "2025-06-19", "2025-07-04", "2025-09-01", "2025-10-13",
+        "2025-11-11", "2025-11-27", "2025-12-25"
+    ]);
+
+    // Utility function for showing a loading state
+    function showLoading(message) {
+      document.getElementById("tableContainer").innerHTML = `<div class="text-center py-10 text-gray-500">${message}</div>`;
+      document.getElementById("calendarContainer").innerHTML = `<div class="text-center py-10 text-gray-500">${message}</div>`;
+    }
+
+    // Set up view toggling
+    document.getElementById('tableViewBtn').addEventListener('click', () => {
+        currentView = 'table';
+        document.getElementById('tableViewBtn').classList.add('bg-blue-600', 'text-white');
+        document.getElementById('tableViewBtn').classList.remove('bg-gray-200', 'text-gray-800');
+        document.getElementById('calendarViewBtn').classList.remove('bg-blue-600', 'text-white');
+        document.getElementById('calendarViewBtn').classList.add('bg-gray-200', 'text-gray-800');
+        document.getElementById('tableContainer').classList.remove('hidden');
+        document.getElementById('calendarContainer').classList.add('hidden');
+        applyFilters();
+    });
+
+    document.getElementById('calendarViewBtn').addEventListener('click', () => {
+        currentView = 'calendar';
+        document.getElementById('calendarViewBtn').classList.add('bg-blue-600', 'text-white');
+        document.getElementById('calendarViewBtn').classList.remove('bg-gray-200', 'text-gray-800');
+        document.getElementById('tableViewBtn').classList.remove('bg-blue-600', 'text-white');
+        document.getElementById('tableViewBtn').classList.add('bg-gray-200', 'text-gray-800');
+        document.getElementById('calendarContainer').classList.remove('hidden');
+        document.getElementById('tableContainer').classList.add('hidden');
+        applyFilters();
+    });
+
+    document.getElementById('exportToIcsBtn').addEventListener('click', exportToIcs);
+    document.getElementById("icsFile").addEventListener("change", importIcs);
+
+
+    // Parse CSV when uploaded
+    document.getElementById("csvFile").addEventListener("change", function(e) {
+      let file = e.target.files[0];
+      if (!file) return;
+
+      showLoading("Processing CSV...");
+      
+      Papa.parse(file, {
+        header: true,
+        skipEmptyLines: true,
+        complete: function(results) {
+          if (results.data.length === 0) {
+              showLoading("CSV file is empty.");
+              return;
+          }
+          flightData = preprocess(results.data);
+          // Apply initial filters and sort after data is loaded
+          applyFilters();
+        },
+        error: function(err) {
+            showLoading(`Error parsing CSV: ${err.message}`);
+        }
+      });
+    });
+
+    // A more robust date and time parser
+    function parseDateTime(dateStr) {
+      if (!dateStr) return null;
+      // Handle "YYYY-MM-DD HH:MM" or "MM/DD/YYYY HH:MM" format
+      let parts = dateStr.match(/(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})|(\d{1,2}\/\d{1,2}\/\d{4}) (\d{2}:\d{2})/);
+      if (parts) {
+          const datePart = parts[1] || parts[3];
+          const timePart = parts[2] || parts[4];
+          if (timePart) {
+              return new Date(`${datePart}T${timePart}:00`);
+          }
+      }
+      // Fallback to simpler date parsing if no time is found
+      return new Date(dateStr);
+    }
+
+
+    // Preprocess data to add calculated fields
+    function preprocess(data) {
+        const homeBase = document.getElementById("homeBase").value.trim().toUpperCase() || "PTY";
+        return data.map(row => {
+            let dep, arr, block, durationDays, blockPerDay, roundtrips, actualFlightsPerDay, boostedHours = 0;
+
+            // Handle dates and times
+            try {
+                dep = parseDateTime(row["Departure"]);
+                arr = parseDateTime(row["Arrival"]);
+            } catch (e) {
+                console.error("Invalid date format in row:", row, e);
+                dep = null;
+                arr = null;
+            }
+
+            // Parse block hours
+            block = parseBlockHours(row["Block hours"]);
+
+            // Prioritize 'Duration' from CSV if it exists and is a valid number
+            if (row["Duration"] && !isNaN(parseInt(row["Duration"]))) {
+                durationDays = parseInt(row["Duration"]);
+            } else if (dep && arr) {
+                // Fallback to calculating duration from dates if 'Duration' column is missing or invalid
+                const timeDiff = arr.getTime() - dep.getTime();
+                durationDays = Math.ceil(timeDiff / (1000 * 60 * 60 * 24)) + 1;
+            } else {
+                durationDays = 1;
+            }
+            
+            // Calculate block hours per day
+            blockPerDay = block ? block / durationDays : 0;
+            
+            // Count roundtrips using the user-specified home base
+            roundtrips = countRoundtrips(row["Pairing details"], homeBase);
+            
+            // Corrected calculation for Flights per Day
+            if (row["Pairing details"] && row["Pairing details"].includes('-')) {
+                actualFlightsPerDay = (row["Pairing details"].split("-").length - 1) / durationDays;
+            } else {
+                actualFlightsPerDay = 0;
+            }
+
+            // Corrected calculation for Boosted Hours: absolute time on weekend/holiday
+            if (dep && arr) {
+                let currentTime = new Date(dep);
+                while (currentTime < arr) {
+                    const nextDay = new Date(currentTime);
+                    nextDay.setDate(nextDay.getDate() + 1);
+                    nextDay.setHours(0, 0, 0, 0);
+
+                    const endOfCheckPeriod = new Date(Math.min(nextDay.getTime(), arr.getTime()));
+                    
+                    const currentDay = currentTime.getDay();
+                    const currentDateStr = currentTime.toISOString().split('T')[0];
+                    const isWeekendOrHoliday = (currentDay === 0 || currentDay === 6 || holidayDates.has(currentDateStr));
+                    
+                    if (isWeekendOrHoliday) {
+                        const boostedDuration = (endOfCheckPeriod.getTime() - currentTime.getTime()) / (1000 * 60 * 60);
+                        boostedHours += boostedDuration;
+                    }
+                    currentTime = nextDay;
+                }
+            }
+
+
+            return {
+                ...row,
+                Departure: dep,
+                Arrival: arr,
+                "Block hours": block,
+                "Pairing Duration Days": durationDays,
+                "Block Hours per Pairing Day": blockPerDay,
+                Roundtrips: roundtrips,
+                "Actual Flights per Day": actualFlightsPerDay,
+                "Departure Day": dep ? daysOfWeek[dep.getDay()] : '',
+                "Arrival Day": arr ? daysOfWeek[arr.getDay()] : '',
+                "Boosted Hours": boostedHours,
+                "Aircraft": row["Aircraft"] || "N/A"
+            };
+        });
+    }
+
+    // Converts "HH:MM" format to decimal hours
+    function parseBlockHours(str) {
+      if(!str) return null;
+      if (str.includes(":")) {
+        let parts = str.split(":");
+        if (parts.length >= 2) {
+          return parseInt(parts[0]) + parseInt(parts[1]) / 60;
+        }
+      }
+      return parseFloat(str) || null;
+    }
+
+    // Counts roundtrips based on a pairing string and home base
+    function countRoundtrips(details, home) {
+      if(!details) return 0;
+      let airports = details.split("-").map(a => a.trim().toUpperCase());
+      let count = 0;
+      let foundFirst = false;
+      for(let a of airports){
+        if(a === home){
+          if(foundFirst) count++;
+          else foundFirst = true;
+        }
+      }
+      return count;
+    }
+
+    // New function to parse and import iCal files
+    function importIcs(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(event) {
+        const icsContent = event.target.result;
+        icsEvents = parseIcsContent(icsContent);
+        applyFilters(); // Re-render the calendar with the new events
+      };
+      reader.readAsText(file);
+    }
+
+    // Helper to parse iCal content
+    function parseIcsContent(text) {
+        const events = [];
+        const eventRegex = /BEGIN:VEVENT([\s\S]*?)END:VEVENT/g;
+        let match;
+        while ((match = eventRegex.exec(text)) !== null) {
+            const eventBlock = match[1];
+            const startMatch = /DTSTART(?:;TZID=([^:]*?))?:(\d{8}T\d{6}(?:Z)?)/.exec(eventBlock);
+            const endMatch = /DTEND(?:;TZID=([^:]*?))?:(\d{8}T\d{6}(?:Z)?)/.exec(eventBlock);
+            const summaryMatch = /SUMMARY:(.*)/.exec(eventBlock);
+            const descriptionMatch = /DESCRIPTION:(.*)/.exec(eventBlock);
+
+            if (startMatch && endMatch) {
+                const startStr = startMatch[2];
+                const endStr = endMatch[2];
+
+                const parseIcsDate = (dateStr) => {
+                    const year = dateStr.substring(0, 4);
+                    const month = dateStr.substring(4, 6) - 1;
+                    const day = dateStr.substring(6, 8);
+                    const hours = dateStr.substring(9, 11);
+                    const minutes = dateStr.substring(11, 13);
+                    const seconds = dateStr.substring(13, 15);
+                    return new Date(Date.UTC(year, month, day, hours, minutes, seconds));
+                };
+
+                events.push({
+                    Departure: parseIcsDate(startStr),
+                    Arrival: parseIcsDate(endStr),
+                    summary: summaryMatch ? summaryMatch[1].trim() : 'No Summary',
+                    description: descriptionMatch ? descriptionMatch[1].trim() : 'No Description',
+                    isIcs: true // Flag to identify iCal events
+                });
+            }
+        }
+        return events;
+    }
+
+    // Apply filters to the preprocessed data
+    function applyFilters() {
+      if (flightData.length === 0 && icsEvents.length === 0) {
+          showLoading("Please upload a CSV file or an iCal file first.");
+          return;
+      }
+      
+      const weekdayCheckboxes = document.querySelectorAll('input[name="weekday"]:checked');
+      const allWeekdays = Array.from(weekdayCheckboxes).map(cb => cb.value);
+
+      const prefs = {
+        depDate: document.getElementById("departureDate").value,
+        arrDate: document.getElementById("arrivalDate").value,
+        depWeekday: document.getElementById("depWeekday").value.toLowerCase(),
+        arrWeekday: document.getElementById("arrWeekday").value.toLowerCase(),
+        allWeekdays: allWeekdays,
+        minDuration: parseFloat(document.getElementById("minDuration").value) || null,
+        maxDuration: parseFloat(document.getElementById("maxDuration").value) || null,
+        earliestDep: document.getElementById("earliestDeparture").value,
+        earliestArr: document.getElementById("earliestArrival").value,
+        maxRoundtrips: parseInt(document.getElementById("maxRoundtrips").value) || null,
+        maxFlightsPerDay: parseFloat(document.getElementById("maxFlightsPerDay").value) || null,
+        minBlockHoursPerDay: parseFloat(document.getElementById("minBlockHoursPerDay").value) || null
+      };
+
+      filteredData = flightData.filter(row => {
+        // Date filters
+        if (prefs.depDate && row.Departure && row.Departure.toISOString().split("T")[0] !== prefs.depDate) return false;
+        if (prefs.arrDate && row.Arrival && row.Arrival.toISOString().split("T")[0] !== prefs.arrDate) return false;
+        
+        // Weekday filters
+        if(prefs.depWeekday && row["Departure Day"] !== prefs.depWeekday) return false;
+        if(prefs.arrWeekday && row["Arrival Day"] !== prefs.arrWeekday) return false;
+        
+        // All weekdays filter
+        if(prefs.allWeekdays.length > 0) {
+          if (!row.Departure || !row.Arrival) return false;
+          let cur = new Date(row.Departure);
+          while(cur <= row.Arrival){
+            if(!prefs.allWeekdays.includes(daysOfWeek[cur.getDay()])) return false;
+            cur.setDate(cur.getDate() + 1);
+          }
+        }
+        
+        // Duration and block hour filters
+        if(prefs.minDuration !== null && (row["Block hours"] === null || row["Block hours"] < prefs.minDuration)) return false;
+        if(prefs.maxDuration !== null && (row["Block hours"] === null || row["Block hours"] > prefs.maxDuration)) return false;
+        
+        // Time filters
+        if(prefs.earliestDep && row.Departure && !isNaN(row.Departure.getTime())){
+          const [depHour, depMinute] = prefs.earliestDep.split(':').map(Number);
+          const filterTimeInMinutes = depHour * 60 + depMinute;
+          const rowTimeInMinutes = row.Departure.getHours() * 60 + row.Departure.getMinutes();
+          if (rowTimeInMinutes < filterTimeInMinutes) {
+            return false;
+          }
+        }
+        if(prefs.earliestArr && row.Arrival){
+          const t = row.Arrival.getHours() * 60 + row.Arrival.getMinutes();
+          const limit = parseInt(prefs.earliestArr.split(":")[0]) * 60 + parseInt(prefs.earliestArr.split(":")[1]);
+          if(t < limit) return false;
+        }
+        
+        // Other calculated field filters
+        if(prefs.maxRoundtrips !== null && row.Roundtrips > prefs.maxRoundtrips) return false;
+        if(prefs.maxFlightsPerDay !== null && row["Actual Flights per Day"] > prefs.maxFlightsPerDay) return false;
+        if(prefs.minBlockHoursPerDay !== null && row["Block Hours per Pairing Day"] < prefs.minBlockHoursPerDay) return false;
+        
+        return true;
+      });
+
+      // Now apply the current sort to the filtered data
+      if (currentSort.column) {
+        filteredData.sort((a, b) => {
+          const va = a[currentSort.column];
+          const vb = b[currentSort.column];
+          
+          if (typeof va === 'string' && typeof vb === 'string') {
+            return currentSort.asc ? va.localeCompare(vb) : vb.localeCompare(va);
+          }
+          
+          let valA = (va instanceof Date) ? va.getTime() : va;
+          let valB = (vb instanceof Date) ? vb.getTime() : vb;
+          
+          if (valA === null || valA === undefined) return currentSort.asc ? 1 : -1;
+          if (valB === null || valB === undefined) return currentSort.asc ? -1 : 1;
+
+          return currentSort.asc ? valA - valB : valB - valA;
+        });
+      }
+
+      if (currentView === 'table') {
+        renderTable(filteredData);
+      } else {
+        renderCalendar(filteredData, icsEvents);
+      }
+    }
+
+    // Render results table with sortable headers
+    function renderTable(data) {
+      const tableContainer = document.getElementById("tableContainer");
+      if(!data || data.length === 0) {
+        tableContainer.innerHTML = `<div class="text-center py-10 text-gray-500">No matching flights.</div>`;
+        return;
+      }
+      
+      const cols = ["Pairing", "Departure", "Arrival", "Aircraft", "Block hours", "Pairing details", "Boosted Hours", "Block Hours per Pairing Day", "Roundtrips", "Actual Flights per Day"];
+      
+      let html = `<div class="overflow-x-auto"><table class="min-w-full divide-y divide-gray-200 shadow-md rounded-lg">
+                    <thead class="bg-gray-50 sticky-header">
+                      <tr>`;
+      
+      cols.forEach(c => {
+        let cls = "px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer";
+        let sortIndicator = "";
+        if (currentSort.column === c) {
+          cls += " font-bold";
+          sortIndicator = currentSort.asc ? "▲" : "▼";
+        }
+        html += `<th scope="col" class="${cls}" onclick="sortBy('${c}')">${c} <span class="text-gray-400">${sortIndicator}</span></th>`;
+      });
+      
+      html += `</tr></thead>
+               <tbody class="bg-white divide-y divide-gray-200">`;
+      
+      data.forEach(r => {
+        html += `<tr class="hover:bg-gray-50">`;
+        cols.forEach(c => {
+          let val = r[c];
+          if (val instanceof Date) {
+            val = val.toLocaleString([], { month: 'numeric', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+          } else if (typeof val === "number") {
+            val = val.toFixed(2);
+          }
+          html += `<td class="px-6 py-4 whitespace-nowapt text-sm text-gray-900">${val || "N/A"}</td>`;
+        });
+        html += `</tr>`;
+      });
+      
+      html += `</tbody></table></div>`;
+      tableContainer.innerHTML = html;
+    }
+    
+    // Render the calendar view with stacking
+    function renderCalendar(data, icsData) {
+        const calendarContainer = document.getElementById("calendarContainer");
+        const allEvents = [...data, ...icsData]; // Combine all events
+        
+        if (!allEvents || allEvents.length === 0) {
+            calendarContainer.innerHTML = `<div class="text-center py-10 text-gray-500">No events to display.</div>`;
+            return;
+        }
+
+        const dateRange = findDateRange(allEvents);
+        const minDate = dateRange.minDate;
+        const maxDate = dateRange.maxDate;
+
+        let html = '<div class="calendar-container">';
+        const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+        weekdays.forEach(day => {
+            html += `<div class="calendar-header-day">${day.substring(0, 3)}</div>`;
+        });
+
+        const dayCellsHtml = new Map();
+        const occupiedLanes = {};
+        
+        // Use different colors for CSV vs iCal events
+        const csvBgColors = ['bg-blue-600', 'bg-blue-700', 'bg-blue-800', 'bg-blue-900'];
+        const icsBgColors = ['bg-purple-600', 'bg-purple-700', 'bg-purple-800', 'bg-purple-900'];
+
+        // Pre-populate the map with empty day cell HTML
+        let curDate = new Date(minDate);
+        while(curDate <= maxDate) {
+            const dateStr = curDate.toISOString().split('T')[0];
+            const isToday = new Date().toDateString() === curDate.toDateString();
+            dayCellsHtml.set(dateStr, `<div class="calendar-day-cell ${isToday ? 'border-2 border-blue-500 rounded-md' : ''}" data-date="${dateStr}">
+                                        <div class="calendar-day-date">${curDate.getDate()}</div>
+                                        `);
+            occupiedLanes[dateStr] = [];
+            curDate.setDate(curDate.getDate() + 1);
+        }
+        
+        // Sort data by departure date to handle stacking
+        allEvents.sort((a, b) => a.Departure - b.Departure);
+        
+        allEvents.forEach(event => {
+            if (!event.Departure || !event.Arrival) return;
+            
+            const depDate = new Date(event.Departure.getFullYear(), event.Departure.getMonth(), event.Departure.getDate());
+            const arrDate = new Date(event.Arrival.getFullYear(), event.Arrival.getMonth(), event.Arrival.getDate());
+            
+            let stackingIndex = 0;
+            let foundLane = false;
+            while (!foundLane) {
+                foundLane = true;
+                let cur = new Date(depDate);
+                while(cur <= arrDate) {
+                    const dateStr = cur.toISOString().split('T')[0];
+                    if (occupiedLanes[dateStr] && occupiedLanes[dateStr][stackingIndex]) {
+                        foundLane = false;
+                        break;
+                    }
+                    cur.setDate(cur.getDate() + 1);
+                }
+                if (!foundLane) {
+                    stackingIndex++;
+                }
+            }
+
+            // Enforce the stacking limit of 3
+            if (stackingIndex >= 3) {
+                return;
+            }
+
+            let cur = new Date(depDate);
+            while(cur <= arrDate) {
+                const dateStr = cur.toISOString().split('T')[0];
+                if (occupiedLanes[dateStr]) {
+                    occupiedLanes[dateStr][stackingIndex] = true;
+                }
+                cur.setDate(cur.getDate() + 1);
+            }
+            
+            const topOffset = 28 + (stackingIndex * 28);
+            const zIndex = 100 - stackingIndex;
+            
+            const isIcsEvent = event.isIcs;
+            const bgColors = isIcsEvent ? icsBgColors : csvBgColors;
+            const bgColor = bgColors[stackingIndex % bgColors.length];
+
+            let tooltipText = '';
+            let eventText = '';
+            if (isIcsEvent) {
+                const startDT = event.Departure.toLocaleString([], {hour: '2-digit', minute: '2-digit'});
+                tooltipText = `Event: ${event.summary}\nDescription: ${event.description}`;
+                eventText = `${startDT} ${event.summary}`;
+            } else {
+                const depTime = event.Departure ? `${String(event.Departure.getHours()).padStart(2, '0')}:${String(event.Departure.getMinutes()).padStart(2, '0')}` : 'N/A';
+                tooltipText = `Pairing: ${event.Pairing}\nBlock Hrs: ${event["Block hours"]?.toFixed(2)}\nDuration: ${event["Pairing Duration Days"]} days\nDetails: ${event["Pairing details"]}`;
+                eventText = `${depTime} ${event.Pairing} - ${event['Pairing details']}`;
+            }
+            
+            const eventBlockHtml = `<div class="calendar-flight-block ${bgColor}" style="top: ${topOffset}px; z-index: ${zIndex};" title="${tooltipText}">${eventText}</div>`;
+            
+            const depDateStr = depDate.toISOString().split('T')[0];
+            const originalHtml = dayCellsHtml.get(depDateStr);
+            if (originalHtml) {
+                dayCellsHtml.set(depDateStr, originalHtml + eventBlockHtml);
+            }
+        });
+
+        dayCellsHtml.forEach((value, key) => {
+            dayCellsHtml.set(key, value + '</div>');
+        });
+
+        dayCellsHtml.forEach(htmlFragment => {
+            html += htmlFragment;
+        });
+
+        html += '</div>';
+        calendarContainer.innerHTML = html;
+    }
+
+    function findDateRange(data) {
+        if (data.length === 0) {
+            return { minDate: new Date(), maxDate: new Date() };
+        }
+        let departureDates = data.map(p => new Date(p.Departure.getFullYear(), p.Departure.getMonth(), p.Departure.getDate()).getTime());
+        let arrivalDates = data.map(p => new Date(p.Arrival.getFullYear(), p.Arrival.getMonth(), p.Arrival.getDate()).getTime());
+
+        let minDate = new Date(Math.min(...departureDates));
+        let maxDate = new Date(Math.max(...arrivalDates));
+
+        const startDayIndex = 1; // 1 = Monday
+        const dayDiff = (minDate.getDay() - startDayIndex + 7) % 7;
+        minDate.setDate(minDate.getDate() - dayDiff);
+        
+        maxDate.setDate(maxDate.getDate() + (7 - maxDate.getDay()));
+        
+        return { minDate, maxDate };
+    }
+
+    // Sort by column
+    function sortBy(column) {
+      if(currentSort.column === column) {
+        currentSort.asc = !currentSort.asc;
+      } else {
+        currentSort.column = column;
+        currentSort.asc = true;
+      }
+      // Re-apply filters with the new sort state
+      applyFilters();
+    }
+
+    function formatDateForIcs(date) {
+        const d = new Date(date);
+        const year = d.getUTCFullYear();
+        const month = String(d.getUTCMonth() + 1).padStart(2, '0');
+        const day = String(d.getUTCDate()).padStart(2, '0');
+        const hours = String(d.getUTCHours()).padStart(2, '0');
+        const minutes = String(d.getUTCMinutes()).padStart(2, '0');
+        const seconds = String(d.getUTCSeconds()).padStart(2, '0');
+        return `${year}${month}${day}T${hours}${minutes}${seconds}Z`;
+    }
+
+    function exportToIcs() {
+      if (filteredData.length === 0) {
+          alert('No flight pairings to export. Please apply filters or upload a CSV.');
+          return;
+      }
+
+      let icsContent = `BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Flight Pairing Finder//NONSGML v1.0//EN
+`;
+      
+      filteredData.forEach(flight => {
+        if (flight.Departure && flight.Arrival) {
+          const startDate = formatDateForIcs(flight.Departure);
+          const endDate = formatDateForIcs(flight.Arrival);
+          const summary = `Flight Pairing: ${flight.Pairing}`;
+          const description = `Block Hours: ${flight['Block hours']?.toFixed(2)}\nDetails: ${flight['Pairing details']}`;
+          const location = `${flight.origin} to ${flight.destination}`;
+          const uid = btoa(flight.Pairing + flight.Departure.getTime()); // Simple unique ID
+          
+          icsContent += `BEGIN:VEVENT
+UID:${uid}
+DTSTAMP:${formatDateForIcs(new Date())}
+DTSTART:${startDate}
+DTEND:${endDate}
+SUMMARY:${summary}
+DESCRIPTION:${description}
+LOCATION:${location}
+END:VEVENT
+`;
+        }
+      });
+
+      icsContent += `END:VCALENDAR`;
+
+      const blob = new Blob([icsContent], { type: 'text/calendar' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'flight_pairings.ics';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+  </script>
+</body>
+</html>
